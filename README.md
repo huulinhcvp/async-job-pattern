@@ -253,3 +253,9 @@ Scale workers based on queue depth:
 ```bash
 kubectl scale deployment worker --replicas=4
 ```
+
+---
+
+## License
+
+MIT — see [LICENSE](LICENSE).
