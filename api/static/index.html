@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Async Job Queue — Demo</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #f5f5f5;
+      color: #222;
+      min-height: 100vh;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 40px 16px;
+    }
+
+    .container { width: 100%; max-width: 720px; }
+
+    h1 { font-size: 1.4rem; font-weight: 700; margin-bottom: 4px; }
+    .subtitle { font-size: 0.875rem; color: #666; margin-bottom: 32px; }
+
+    .card {
+      background: #fff;
+      border: 1px solid #e5e5e5;
+      border-radius: 10px;
+      padding: 24px;
+      margin-bottom: 20px;
+    }
+
+    .card h2 { font-size: 0.95rem; font-weight: 600; margin-bottom: 16px; color: #444; }
+
+    label { display: block; font-size: 0.8rem; font-weight: 500; margin-bottom: 6px; color: #555; }
+
+    textarea, input[type=number] {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #d5d5d5;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      font-family: "SF Mono", "Fira Code", monospace;
+      background: #fafafa;
+      resize: vertical;
+    }
+    textarea:focus, input[type=number]:focus {
+      outline: none;
+      border-color: #4f7cff;
+      background: #fff;
+    }
+
+    .row { display: flex; gap: 12px; align-items: flex-end; margin-top: 16px; }
+    .row .field { flex: 1; }
+
+    button {
+      padding: 10px 22px;
+      background: #4f7cff;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      font-size: 0.875rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    button:hover { background: #3a66e0; }
+    button:disabled { background: #aaa; cursor: not-allowed; }
+
+    /* Status timeline */
+    .timeline { display: flex; gap: 0; margin-bottom: 20px; }
+    .step {
+      flex: 1;
+      text-align: center;
+      font-size: 0.75rem;
+      padding: 8px 4px;
+      color: #999;
+      border-bottom: 3px solid #e5e5e5;
+      transition: all 0.25s;
+    }
+    .step.active  { color: #4f7cff; border-color: #4f7cff; font-weight: 600; }
+    .step.done    { color: #22c55e; border-color: #22c55e; font-weight: 600; }
+    .step.failed  { color: #ef4444; border-color: #ef4444; font-weight: 600; }
+
+    /* Job list */
+    .job-item {
+      border: 1px solid #e5e5e5;
+      border-radius: 8px;
+      padding: 14px 16px;
+      margin-bottom: 10px;
+      transition: border-color 0.2s;
+    }
+    .job-item.active { border-color: #4f7cff; }
+    .job-item.done   { border-color: #22c55e; }
+    .job-item.failed { border-color: #ef4444; }
+
+    .job-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+    .job-id { font-family: monospace; font-size: 0.78rem; color: #888; }
+
+    .badge {
+      font-size: 0.7rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 99px;
+      text-transform: uppercase;
+    }
+    .badge-pending    { background: #fef3c7; color: #92400e; }
+    .badge-processing { background: #dbeafe; color: #1d4ed8; }
+    .badge-done       { background: #dcfce7; color: #15803d; }
+    .badge-failed     { background: #fee2e2; color: #b91c1c; }
+
+    .progress-bar {
+      height: 3px;
+      background: #e5e5e5;
+      border-radius: 99px;
+      overflow: hidden;
+      margin-bottom: 8px;
+    }
+    .progress-fill {
+      height: 100%;
+      background: #4f7cff;
+      border-radius: 99px;
+      transition: width 0.4s ease;
+    }
+    .progress-fill.done   { background: #22c55e; }
+    .progress-fill.failed { background: #ef4444; }
+
+    .result-box {
+      background: #f9fafb;
+      border: 1px solid #e5e5e5;
+      border-radius: 6px;
+      padding: 10px 12px;
+      font-family: monospace;
+      font-size: 0.78rem;
+      white-space: pre-wrap;
+      word-break: break-all;
+      max-height: 180px;
+      overflow-y: auto;
+      color: #333;
+    }
+    .error-box { background: #fff5f5; border-color: #fca5a5; color: #991b1b; }
+
+    .elapsed { font-size: 0.75rem; color: #999; }
+
+    .empty-state {
+      text-align: center;
+      padding: 32px;
+      color: #aaa;
+      font-size: 0.875rem;
+    }
+
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .tab {
+      padding: 6px 14px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      font-weight: 500;
+      cursor: pointer;
+      border: 1px solid #e5e5e5;
+      background: #fff;
+      color: #666;
+    }
+    .tab.active { background: #4f7cff; color: #fff; border-color: #4f7cff; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <h1>Async Job Queue Pattern</h1>
+  <p class="subtitle">Submit long-running tasks without HTTP timeout. Try submitting multiple jobs simultaneously.</p>
+
+  <!-- Submit form -->
+  <div class="card">
+    <h2>Submit a Job</h2>
+    <label>Payload (JSON)</label>
+    <textarea id="payload" rows="4">{
+  "message": "Hello from the queue!"
+}</textarea>
+    <div class="row">
+      <div class="field">
+        <label>Simulated duration (seconds)</label>
+        <input type="number" id="duration" value="8" min="1" max="120" />
+      </div>
+      <button id="submitBtn" onclick="submitJob()">Submit Job</button>
+    </div>
+  </div>
+
+  <!-- Job list -->
+  <div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px">
+      <h2 style="margin:0">Jobs</h2>
+      <div class="tabs">
+        <div class="tab active" onclick="setNotifyMode('ws', this)">WebSocket</div>
+        <div class="tab" onclick="setNotifyMode('sse', this)">SSE</div>
+        <div class="tab" onclick="setNotifyMode('poll', this)">Polling</div>
+      </div>
+    </div>
+    <div id="jobList"><div class="empty-state">No jobs yet. Submit one above.</div></div>
+  </div>
+</div>
+
+<script>
+  let notifyMode = 'ws';
+  const jobs = {};   // job_id → { el, ws/interval, startTime }
+
+  function setNotifyMode(mode, tabEl) {
+    notifyMode = mode;
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    tabEl.classList.add('active');
+  }
+
+  async function submitJob() {
+    const btn = document.getElementById('submitBtn');
+    btn.disabled = true;
+
+    let payload;
+    try { payload = JSON.parse(document.getElementById('payload').value); }
+    catch { alert('Invalid JSON payload'); btn.disabled = false; return; }
+
+    const duration = parseInt(document.getElementById('duration').value, 10) || 10;
+
+    try {
+      const res = await fetch('/jobs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ payload, duration_seconds: duration }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || JSON.stringify(data));
+      addJobCard(data.job_id, data.status);
+      startTracking(data.job_id);
+    } catch (err) {
+      alert('Submit failed: ' + err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function addJobCard(jobId, status) {
+    const list = document.getElementById('jobList');
+    if (list.querySelector('.empty-state')) list.innerHTML = '';
+
+    const el = document.createElement('div');
+    el.className = `job-item ${status}`;
+    el.id = `job-${jobId}`;
+    el.innerHTML = `
+      <div class="job-header">
+        <span class="job-id">${jobId}</span>
+        <div style="display:flex;align-items:center;gap:8px">
+          <span class="elapsed" id="elapsed-${jobId}">0s</span>
+          <span class="badge badge-${status}" id="badge-${jobId}">${status}</span>
+        </div>
+      </div>
+      <div class="progress-bar"><div class="progress-fill" id="bar-${jobId}" style="width:10%"></div></div>
+      <div id="result-${jobId}"></div>`;
+    list.prepend(el);
+
+    jobs[jobId] = { el, startTime: Date.now() };
+
+    // Elapsed timer
+    jobs[jobId].timer = setInterval(() => {
+      const sec = Math.floor((Date.now() - jobs[jobId].startTime) / 1000);
+      const el = document.getElementById(`elapsed-${jobId}`);
+      if (el) el.textContent = sec + 's';
+    }, 500);
+  }
+
+  function updateJobCard(jobId, data) {
+    const { status, result, error } = data;
+    const el = document.getElementById(`job-${jobId}`);
+    if (!el) return;
+
+    el.className = `job-item ${status === 'processing' ? 'active' : status}`;
+
+    const badge = document.getElementById(`badge-${jobId}`);
+    badge.className = `badge badge-${status}`;
+    badge.textContent = status;
+
+    const bar = document.getElementById(`bar-${jobId}`);
+    bar.className = `progress-fill ${status}`;
+    if (status === 'pending')    bar.style.width = '10%';
+    if (status === 'processing') bar.style.width = '60%';
+    if (status === 'done')       bar.style.width = '100%';
+    if (status === 'failed')     bar.style.width = '100%';
+
+    if (status === 'done' && result !== null) {
+      document.getElementById(`result-${jobId}`).innerHTML =
+        `<div class="result-box">${JSON.stringify(result, null, 2)}</div>`;
+    }
+    if (status === 'failed' && error) {
+      document.getElementById(`result-${jobId}`).innerHTML =
+        `<div class="result-box error-box">${error}</div>`;
+    }
+
+    if (status === 'done' || status === 'failed') {
+      clearInterval(jobs[jobId]?.timer);
+    }
+  }
+
+  function startTracking(jobId) {
+    if (notifyMode === 'ws')   trackWebSocket(jobId);
+    else if (notifyMode === 'sse') trackSSE(jobId);
+    else                           trackPolling(jobId);
+  }
+
+  function trackWebSocket(jobId) {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    const ws = new WebSocket(`${proto}://${location.host}/jobs/${jobId}/ws`);
+    jobs[jobId].ws = ws;
+
+    ws.onmessage = (e) => {
+      const data = JSON.parse(e.data);
+      updateJobCard(jobId, data);
+    };
+    ws.onerror = () => {
+      console.warn(`WS error for ${jobId}, falling back to poll`);
+      trackPolling(jobId);
+    };
+  }
+
+  function trackSSE(jobId) {
+    const es = new EventSource(`/jobs/${jobId}/stream`);
+    jobs[jobId].es = es;
+
+    es.onmessage = (e) => {
+      const data = JSON.parse(e.data);
+      updateJobCard(jobId, data);
+      if (data.status === 'done' || data.status === 'failed') es.close();
+    };
+    es.onerror = () => es.close();
+  }
+
+  function trackPolling(jobId) {
+    const interval = setInterval(async () => {
+      try {
+        const res = await fetch(`/jobs/${jobId}`);
+        const data = await res.json();
+        updateJobCard(jobId, data);
+        if (data.status === 'done' || data.status === 'failed') {
+          clearInterval(interval);
+        }
+      } catch { /* ignore transient errors */ }
+    }, 2000);
+    jobs[jobId].interval = interval;
+  }
+</script>
+</body>
+</html>
